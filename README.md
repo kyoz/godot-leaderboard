@@ -50,25 +50,106 @@ Supports Godot 3 & 4.
 
 # Installation
 
-## Android
+Download the plugin from [Releases](https://github.com/kyoz/godot-leaderboard/releases). Choose the files that match your Godot version:
 
-Follow this [instruction](https://developer.android.com/games/pgs/console/setup) to setup Play Game Services, also [create your leaderboard](https://developer.android.com/games/pgs/leaderboards#:~:text=To%20create%20a%20leaderboard%20for,click%20the%20Create%20leaderboard%20button.&text=Then%2C%20simply%20fill%20out%20the%20information%20required%20for%20this%20leaderboard.) on Play Console
+- `android-template-<godot version>.zip` for Android
+- `ios-template-<godot version>.zip` for iOS
 
-Download the [Android plugin](https://github.com/kyoz/godot-leaderboard/releases) (match your Godot version), and extract them to `your_project/android/plugins`
+Then follow the guide for your version: [Godot 4.2+](#godot-42) or [Godot 3.x, 4.0, 4.1](#godot-3x-40-41).
 
-Enable `Leaderboard` plugin in your Android export preset.
+## Setup your leaderboard
 
-*Note*: You must [use custom build](https://docs.godotengine.org/en/stable/tutorials/export/android_custom_build.html) for Android to use plugins.
+- **Android**: follow this [instruction](https://developer.android.com/games/pgs/console/setup) to setup Play Games Services, then [create your leaderboard](https://developer.android.com/games/pgs/leaderboards) on Play Console.
+- **iOS**: create your leaderboard on App Store Connect (this is really easy).
 
-## iOS
+## Godot 4.2+
 
-Create your leaderboard on App Store Connect (this is really easy)
+### Android
 
-Download the [iOS plugin](https://github.com/kyoz/godot-leaderboard/releases) (match your Godot version), and extract them to `ios/plugins`
+1. Extract the Android zip to the root folder of your project (where `project.godot` is).
+2. Open `Project > Project Settings > Plugins` and enable `Leaderboard`.
+3. Open `Project > Install Android Build Template...` and install it, if you haven't yet.
+4. Open `Project > Export...`, select your Android preset and enable `Use Gradle Build`.
+5. Add your [Play Games Services project ID](#play-games-services-project-id-android).
 
-Enable `Leaderboard` plugin in your iOS export preset.
+The Google Play libraries are added automatically.
 
-> **IMPORTANT**: You have to add `Game Center` Capability in your Xcode Project or else the Leaderboard feature will not work
+> **Upgrading from an old version?** Remove `Leaderboard.gdap` and `leaderboard-release.aar` from `android/plugins` first, or the build can fail because of duplicate classes. Also update the autoload file, it has some important fixes.
+
+### iOS
+
+1. Extract the iOS zip to `ios/plugins` in your project.
+2. Open `Project > Export...`, select your iOS preset and enable `Leaderboard` in the `Plugins` section.
+3. Enable Game Center: tick `Entitlements > Game Center` in the export preset if your Godot version has it, or add the `Game Center` capability in your Xcode project.
+
+### Autoload
+
+1. Download [Leaderboard.gd](./autoload/godot_4/Leaderboard.gd) and put it in your project, for example `autoload/Leaderboard.gd`.
+2. Open `Project > Project Settings > Globals > Autoload` (or the `Autoload` tab on older versions) and add it with the name `Leaderboard`.
+
+Your project should look like this:
+
+```
+your_project/
+├── addons/
+│   └── leaderboard/
+│       ├── leaderboard-release.aar
+│       ├── leaderboard_export_plugin.gd
+│       └── plugin.cfg
+├── autoload/
+│   └── Leaderboard.gd
+├── ios/
+│   └── plugins/
+│       └── leaderboard/
+│           ├── leaderboard.debug.a
+│           ├── leaderboard.gdip
+│           └── leaderboard.release.a
+└── project.godot
+```
+
+Now go to [Usage](#usage).
+
+## Godot 3.x, 4.0, 4.1
+
+### Android
+
+1. Install the Android build template, and enable the [custom/Gradle build](https://docs.godotengine.org/en/stable/tutorials/export/android_gradle_build.html) in your Android export preset.
+2. Extract the Android zip to `android/plugins` in your project.
+3. In your Android export preset, enable the `Leaderboard` plugin.
+4. Add your [Play Games Services project ID](#play-games-services-project-id-android).
+
+### iOS
+
+1. Extract the iOS zip to `ios/plugins` in your project.
+2. Enable the `Leaderboard` plugin in your iOS export preset.
+3. Add the `Game Center` capability in your Xcode project.
+
+### Autoload
+
+Download the autoload file for [Godot 3](./autoload/godot_3/Leaderboard.gd) or [Godot 4](./autoload/godot_4/Leaderboard.gd), then add it to your project's Autoload list with the name `Leaderboard`.
+
+## Play Games Services project ID (Android)
+
+You can find the project ID on Play Console, `Grow users > Play Games Services > Setup and management > Configuration`. Without it, the leaderboard will not work on Android (you will get `ERROR_INIT`).
+
+1. Create `android/build/res/values/games_ids.xml`:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="game_services_project_id" translatable="false">YOUR_PROJECT_ID</string>
+</resources>
+```
+
+2. Add this inside the `<application>` tag of `android/build/src/main/AndroidManifest.xml` (older Godot versions: `android/build/AndroidManifest.xml`):
+
+```xml
+<meta-data
+    android:name="com.google.android.gms.games.APP_ID"
+    android:value="@string/game_services_project_id" />
+```
+
+Do this again whenever you reinstall the Android build template.
 
 # Usage
 
@@ -79,6 +160,7 @@ Download [autoload file](./autoload) (match your Godot version). Add it to your 
 Then you can easily use the plugin anywhere with:
 
 ```gdscript
+Leaderboard.init()
 Leaderboard.signIn()
 Leaderboard.fetchHighScore(leaderboard_id)
 Leaderboard.submitHighScore(leaderboard_id, highscore)
@@ -104,7 +186,7 @@ For more detail, see [examples](./example/)
 ## Methods
 
 ```gdscript
-bool check_authenticated() # Check current authenticated status
+bool check_authenticated() # Return the last known status, the newest one comes with `on_authenticated`
 
 void signIn() # Sign in (Shoud use `check_authenticated` to check before signIn)
 
@@ -118,38 +200,33 @@ void show(leaderboard_id: String) # Show leaderboard
 ## Signals
 
 ```gdscript
-signal on_error(error_code) # Leaderboard request failed, returning error_code
-signal on_completed() # Leaderboard request displayed and completed
-
-
 signal on_authenticated(is_authenticated: bool) # Return authenticated status
 signal on_leaderboard_error(error_code: String) # Throw error, view error codes
 signal on_leaderboard_event(event_code: String) # Throw event, check event codes
 signal on_high_score_fetched(highscore: int) # Return highscore, in case player remove and reinstall the game, we should update ingame's highscore to match leaderboard's highscore
-
 ```
 
 ## Error Codes
 
 > `ERROR_INIT`
 
-Leader board init error, you should check
+Android only. Can't init Play Games Services, check your [project ID](#play-games-services-project-id-android)
+
+> `ERROR_INIT_NO_ROOT`
+
+iOS only. Can't show the sign in screen because the game doesn't have a window yet
+
+> `PLAYER_NO_SCORE`
+
+The player doesn't have any score on this leaderboard yet
 
 > `ERROR_FETCH_HIGHSCORE_FAILED`
 
 Fetch highscore error, either your leaderboard_id is wrong or your leaderboard setup is not correct
 
-> `ERROR_UNAVAILABLE`
-
-Submit highscore error, either your leaderboard_id is wrong or your leaderboard setup is not correct
-
 > `ERROR_CANT_SHOW_LEADERBOARD`
 
-Show leaderboard failed, you should check for your leaderboard, credentials (Android) setup
-
-> `ERROR_NO_CENTER_CONTROLLER`
-
-iOS only, you may forget to add GameCenter Capability
+Show leaderboard failed, you should check for your leaderboard, credentials (Android) setup. The player must sign in first
 
 
 ## Event Codes

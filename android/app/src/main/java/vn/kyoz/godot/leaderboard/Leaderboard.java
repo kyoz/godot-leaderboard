@@ -1,22 +1,15 @@
 package vn.kyoz.godot.leaderboard;
 
-import android.content.Intent;
-import android.util.Log;
 import android.app.Activity;
-import androidx.annotation.NonNull;
-import androidx.collection.ArraySet;
-import androidx.core.app.ActivityCompat;
+import android.util.Log;
 
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
-import com.google.android.gms.games.AnnotatedData;
-import com.google.android.gms.games.GamesSignInClient;
-import com.google.android.gms.games.LeaderboardsClient;
+import androidx.annotation.NonNull;
+
+import com.google.android.gms.games.AuthenticationResult;
 import com.google.android.gms.games.PlayGames;
+import com.google.android.gms.games.PlayGamesSdk;
 import com.google.android.gms.games.leaderboard.LeaderboardScore;
 import com.google.android.gms.games.leaderboard.LeaderboardVariant;
-import com.google.android.gms.tasks.OnCompleteListener;
-import com.google.android.gms.tasks.OnFailureListener;
-import com.google.android.gms.tasks.OnSuccessListener;
 import com.google.android.gms.tasks.Task;
 
 import org.godotengine.godot.Godot;
@@ -24,122 +17,204 @@ import org.godotengine.godot.plugin.GodotPlugin;
 import org.godotengine.godot.plugin.SignalInfo;
 import org.godotengine.godot.plugin.UsedByGodot;
 
-
+import java.util.HashSet;
 import java.util.Set;
 
 public class Leaderboard extends GodotPlugin {
     private static final String TAG = "GodotLeaderboard";
-    private final GamesSignInClient gamesSignInClient;
-    private final LeaderboardsClient leaderboardsClient;
-    private Activity activity;
-    private final int showLeaderboardRequestCode = 9003;
+    private static final int SHOW_LEADERBOARD_REQUEST_CODE = 9003;
+    private boolean isInitialized = false;
 
 
     public Leaderboard(Godot godot) {
         super(godot);
-        activity = getActivity();
-        this.gamesSignInClient = PlayGames.getGamesSignInClient(godot.getActivity());
-        this.leaderboardsClient = PlayGames.getLeaderboardsClient(godot.getActivity());
+        initialize();
     }
 
     @NonNull
     @Override
     public String getPluginName() {
-        return getClass().getSimpleName();
+        return "Leaderboard";
     }
 
 
     @NonNull
     @Override
     public Set<SignalInfo> getPluginSignals() {
-        Set<SignalInfo> signals = new ArraySet<>();
+        Set<SignalInfo> signals = new HashSet<>();
 
-        signals.add(new SignalInfo("on_leaderboard_error", String. class));
-        signals.add(new SignalInfo("on_leaderboard_event", String. class));
-        signals.add(new SignalInfo("on_authenticated", Boolean. class));
-        signals.add(new SignalInfo("on_high_score_fetched", Integer. class));
+        signals.add(new SignalInfo("on_leaderboard_error", String.class));
+        signals.add(new SignalInfo("on_leaderboard_event", String.class));
+        signals.add(new SignalInfo("on_authenticated", Boolean.class));
+        signals.add(new SignalInfo("on_high_score_fetched", Integer.class));
 
         return signals;
     }
 
+    // Must be called before using any Play Games API. It fails when the APP_ID is not
+    // in the AndroidManifest.xml, the game must be able to run without the leaderboard.
+    private synchronized boolean initialize() {
+        if (isInitialized) {
+            return true;
+        }
+
+        Activity activity = getActivity();
+        if (activity == null) {
+            return false;
+        }
+
+        try {
+            PlayGamesSdk.initialize(activity.getApplicationContext());
+            isInitialized = true;
+        } catch (Exception e) {
+            Log.e(TAG, "Can't init Play Games SDK, check the APP_ID in your AndroidManifest.xml", e);
+        }
+
+        return isInitialized;
+    }
+
+    // Return null (and emit the error) if can't use Play Games now
+    private Activity getReadyActivity() {
+        Activity activity = getActivity();
+
+        if (activity == null || !initialize()) {
+            emitSignal("on_leaderboard_error", "ERROR_INIT");
+            return null;
+        }
+
+        return activity;
+    }
+
     @UsedByGodot
     public void check_authenticated() {
-        gamesSignInClient.isAuthenticated().addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                emitSignal("on_authenticated", true);
-            }
-        });
+        Activity activity = getReadyActivity();
+        if (activity == null) {
+            emitSignal("on_authenticated", false);
+            return;
+        }
+
+        try {
+            PlayGames.getGamesSignInClient(activity).isAuthenticated().addOnCompleteListener(this::onAuthenticationCompleted);
+        } catch (Exception e) {
+            emitError("ERROR_INIT", e);
+            emitSignal("on_authenticated", false);
+        }
     }
 
     @UsedByGodot
     public void signIn() {
-        gamesSignInClient.signIn().addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                emitSignal("on_authenticated", true);
-            } else {
-                emitSignal("on_authenticated", false);
-            }
-        });
+        Activity activity = getReadyActivity();
+        if (activity == null) {
+            emitSignal("on_authenticated", false);
+            return;
+        }
+
+        try {
+            PlayGames.getGamesSignInClient(activity).signIn().addOnCompleteListener(this::onAuthenticationCompleted);
+        } catch (Exception e) {
+            emitError("ERROR_INIT", e);
+            emitSignal("on_authenticated", false);
+        }
+    }
+
+    // The task is also successful when the player is not signed in, so must check the result
+    private void onAuthenticationCompleted(Task<AuthenticationResult> task) {
+        boolean isAuthenticated = task.isSuccessful()
+                && task.getResult() != null
+                && task.getResult().isAuthenticated();
+
+        emitSignal("on_authenticated", isAuthenticated);
     }
 
     @UsedByGodot
     public void fetchHighScore(String leaderboard_id) {
-        leaderboardsClient
-                .loadCurrentPlayerLeaderboardScore(
-                        leaderboard_id,
-                        LeaderboardVariant.TIME_SPAN_ALL_TIME,
-                        LeaderboardVariant.COLLECTION_PUBLIC
-                )
-                .addOnCompleteListener(new OnCompleteListener<AnnotatedData<LeaderboardScore>>() {
-                    @Override
-                    public void onComplete(Task<AnnotatedData<LeaderboardScore>> task) {
-                        if (task.isSuccessful() && task.getResult() != null) {
-                            LeaderboardScore score = task.getResult().get();
-                            if (score != null) {
-                                // Convert score to a dictionary or handle it directly
-                                Log.d("Leaderboard", "Player score: " + score.getRawScore());
-                                Log.d("Leaderboard", "Formatted score: " + score.getDisplayScore());
-                                int rawScore = (int) score.getRawScore();
-                                emitSignal("on_high_score_fetched", rawScore);
-                            } else {
-                                Log.d("Leaderboard", "No score available for the player.");
-                            }
-                        } else {
-                            Log.e("Leaderboard", "Error fetching score", task.getException());
+        Activity activity = getReadyActivity();
+        if (activity == null) {
+            return;
+        }
+
+        try {
+            PlayGames.getLeaderboardsClient(activity)
+                    .loadCurrentPlayerLeaderboardScore(
+                            leaderboard_id,
+                            LeaderboardVariant.TIME_SPAN_ALL_TIME,
+                            LeaderboardVariant.COLLECTION_PUBLIC
+                    )
+                    .addOnCompleteListener(task -> {
+                        if (!task.isSuccessful() || task.getResult() == null) {
+                            emitError("ERROR_FETCH_HIGHSCORE_FAILED", task.getException());
+                            return;
                         }
-                    }
-                });
+
+                        LeaderboardScore score = task.getResult().get();
+                        if (score == null) {
+                            emitError("PLAYER_NO_SCORE", null);
+                            return;
+                        }
+
+                        emitSignal("on_high_score_fetched", (int) score.getRawScore());
+                    });
+        } catch (Exception e) {
+            emitError("ERROR_FETCH_HIGHSCORE_FAILED", e);
+        }
     }
 
     @UsedByGodot
     public void submitHighScore(String leaderboard_id, int high_score) {
-        leaderboardsClient.submitScore(leaderboard_id, high_score);
+        Activity activity = getReadyActivity();
+        if (activity == null) {
+            return;
+        }
+
+        try {
+            PlayGames.getLeaderboardsClient(activity)
+                    .submitScoreImmediate(leaderboard_id, high_score)
+                    .addOnCompleteListener(task -> {
+                        if (task.isSuccessful()) {
+                            emitSignal("on_leaderboard_event", "EVENT_SUBMIT_SCORE_OK");
+                        } else {
+                            Log.e(TAG, "EVENT_SUBMIT_SCORE_ERROR", task.getException());
+                            emitSignal("on_leaderboard_event", "EVENT_SUBMIT_SCORE_ERROR");
+                        }
+                    });
+        } catch (Exception e) {
+            Log.e(TAG, "EVENT_SUBMIT_SCORE_ERROR", e);
+            emitSignal("on_leaderboard_event", "EVENT_SUBMIT_SCORE_ERROR");
+        }
     }
 
     @UsedByGodot
     public void show(String leaderboard_id) {
-        leaderboardsClient
-                .getLeaderboardIntent(leaderboard_id)
-                .addOnSuccessListener(new OnSuccessListener<Intent>() {
-                    @Override
-                    public void onSuccess(Intent intent) {
-                        if (intent != null) {
-                            ActivityCompat.startActivityForResult(
-                                    activity,
-                                    intent,
-                                    showLeaderboardRequestCode,
-                                    null
-                            );
-                        } else {
-                            Log.e("Leaderboard", "Intent is null");
+        Activity activity = getReadyActivity();
+        if (activity == null) {
+            return;
+        }
+
+        try {
+            PlayGames.getLeaderboardsClient(activity)
+                    .getLeaderboardIntent(leaderboard_id)
+                    .addOnCompleteListener(task -> {
+                        // This takes a while, the player may have closed the game
+                        Activity currentActivity = getActivity();
+
+                        if (!task.isSuccessful() || task.getResult() == null || currentActivity == null || currentActivity.isFinishing()) {
+                            emitError("ERROR_CANT_SHOW_LEADERBOARD", task.getException());
+                            return;
                         }
-                    }
-                })
-                .addOnFailureListener(new OnFailureListener() {
-                    @Override
-                    public void onFailure(Exception e) {
-                        Log.e("Leaderboard", "Failed to get leaderboard intent", e);
-                    }
-                });
+
+                        try {
+                            currentActivity.startActivityForResult(task.getResult(), SHOW_LEADERBOARD_REQUEST_CODE);
+                        } catch (Exception e) {
+                            emitError("ERROR_CANT_SHOW_LEADERBOARD", e);
+                        }
+                    });
+        } catch (Exception e) {
+            emitError("ERROR_CANT_SHOW_LEADERBOARD", e);
+        }
+    }
+
+    private void emitError(String errorCode, Exception e) {
+        Log.e(TAG, errorCode, e);
+        emitSignal("on_leaderboard_error", errorCode);
     }
 }

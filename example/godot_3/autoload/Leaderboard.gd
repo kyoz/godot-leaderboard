@@ -7,41 +7,42 @@ signal on_high_score_fetched(highscore)
 
 var leaderboard: Object = null
 
-var is_authenticated := false
+var is_authenticated: bool = false
 
 
 # Change this to _ready() if you want automatically init
 func init() -> void:
+	if leaderboard:
+		return
+	
 	if Engine.has_singleton("Leaderboard"):
 		leaderboard = Engine.get_singleton("Leaderboard")
 		init_signals()
 
 
 func init_signals() -> void:
-	var _s1 = leaderboard.connect("on_authenticated", self, "_on_authenticated")
-	var _s2 = leaderboard.connect("on_leaderboard_error", self, "_on_leaderboard_error")
-	var _s3 = leaderboard.connect("on_leaderboard_event", self, "_on_leaderboard_event")
-	var _s4 = leaderboard.connect("on_high_score_fetched", self, "_on_high_score_fetched")
+	var _s1: int = leaderboard.connect("on_authenticated", self, "_on_authenticated")
+	var _s2: int = leaderboard.connect("on_leaderboard_error", self, "_on_leaderboard_error")
+	var _s3: int = leaderboard.connect("on_leaderboard_event", self, "_on_leaderboard_event")
+	var _s4: int = leaderboard.connect("on_high_score_fetched", self, "_on_high_score_fetched")
 
 
-func _on_authenticated(is_authenticated):
-	if is_authenticated == true:
-		is_authenticated = true
-	
+func _on_authenticated(_is_authenticated: bool) -> void:
+	is_authenticated = _is_authenticated
 	emit_signal("on_authenticated", is_authenticated)
 
 
-func _on_leaderboard_error(error_code):
+func _on_leaderboard_error(error_code: String) -> void:
 	emit_signal("on_leaderboard_error", error_code)
 	print(error_code)
 
 
-func _on_leaderboard_event(event_code):
+func _on_leaderboard_event(event_code: String) -> void:
 	emit_signal("on_leaderboard_event", event_code)
 
 
-func _on_high_score_fetched(highscore):
-	if typeof(highscore) == TYPE_INT and highscore > 0:
+func _on_high_score_fetched(highscore: int) -> void:
+	if highscore > 0:
 		emit_signal("on_high_score_fetched", highscore)
 
 
@@ -50,7 +51,11 @@ func check_authenticated() -> bool:
 		not_found_plugin()
 		return false
 	
-	return leaderboard.check_authenticated()
+	# Android can't answer immediately, so this returns the last known status.
+	# The newest one comes with the "on_authenticated" signal.
+	leaderboard.check_authenticated()
+	
+	return is_authenticated
 
 
 func signIn() -> void:
@@ -92,4 +97,4 @@ func show(leaderboard_id: String) -> void:
 
 
 func not_found_plugin() -> void:
-	print('[Leaderboard] Not found plugin. Please ensure that you checked Rating plugin in the export template')
+	print('[Leaderboard] Not found plugin. Please ensure that you checked Leaderboard plugin in the export template')

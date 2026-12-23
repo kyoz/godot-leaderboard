@@ -15,7 +15,7 @@
 
 #include "leaderboard_module.h"
 
-Leaderboard * leaderboard;
+Leaderboard * leaderboard = nullptr;
 
 void register_leaderboard_types() {
     leaderboard = memnew(Leaderboard);
@@ -25,5 +25,6 @@ void register_leaderboard_types() {
 void unregister_leaderboard_types() {
     if (leaderboard) {
         memdelete(leaderboard);
+        leaderboard = nullptr;
     }
 }

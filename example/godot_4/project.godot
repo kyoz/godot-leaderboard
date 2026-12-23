@@ -21,6 +21,10 @@ config/icon="res://icon.svg"
 
 Leaderboard="*res://autoload/Leaderboard.gd"
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/leaderboard/plugin.cfg")
+
 [display]
 
 window/size/viewport_width=720

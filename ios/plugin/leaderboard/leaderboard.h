@@ -22,7 +22,9 @@ class Leaderboard : public Object {
 
 public:
     // ĐÃ SỬA: Đổi từ BOOL (Objective-C) sang bool (C++ chuẩn) để tránh lỗi compiler
-    bool isAuthenticated(); 
+    bool isAuthenticated();
+    // Same as isAuthenticated(), but also emit "on_authenticated" (like Android)
+    bool check_authenticated();
     
     void signIn();
     void fetchHighScore(const String &leaderboard_id);

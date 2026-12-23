@@ -7,11 +7,14 @@ signal on_high_score_fetched(highscore: int)
 
 var leaderboard: Object = null
 
-var is_authenticated := false
+var is_authenticated: bool = false
 
 
 # Change this to _ready() if you want automatically init
 func init() -> void:
+	if leaderboard:
+		return
+	
 	if Engine.has_singleton("Leaderboard"):
 		leaderboard = Engine.get_singleton("Leaderboard")
 		init_signals()
@@ -19,9 +22,7 @@ func init() -> void:
 
 func init_signals() -> void:
 	leaderboard.on_authenticated.connect(func(_is_authenticated: bool) -> void:
-		if _is_authenticated == true:
-			is_authenticated = true
-		
+		is_authenticated = _is_authenticated
 		on_authenticated.emit(is_authenticated)
 	)
 	leaderboard.on_leaderboard_error.connect(func(error_code: String) -> void:
@@ -33,7 +34,7 @@ func init_signals() -> void:
 	)
 	
 	leaderboard.on_high_score_fetched.connect(func(highscore: int) -> void:
-		if highscore is int and highscore > 0:
+		if highscore > 0:
 			on_high_score_fetched.emit(highscore)
 	)
 
@@ -43,7 +44,11 @@ func check_authenticated() -> bool:
 		not_found_plugin()
 		return false
 	
-	return leaderboard.check_authenticated()
+	# Android can't answer immediately, so this returns the last known status.
+	# The newest one comes with the "on_authenticated" signal.
+	leaderboard.check_authenticated()
+	
+	return is_authenticated
 
 
 func signIn() -> void:
@@ -85,4 +90,4 @@ func show(leaderboard_id: String) -> void:
 
 
 func not_found_plugin() -> void:
-	print('[Leaderboard] Not found plugin. Please ensure that you checked Rating plugin in the export template')
+	print('[Leaderboard] Not found plugin. Please ensure that you checked Leaderboard plugin in the export template')
